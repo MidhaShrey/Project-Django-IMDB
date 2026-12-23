@@ -83,38 +83,39 @@ watchmate/
 
 ### Auth — `/account/`
 
-| Method | Endpoint                   | Description                                                  |
-|--------|-----------------------------|---------------------------------------------------------------|
-| POST   | `/account/register/`        | Register a user (`username`, `email`, `password`, `password2`); returns the user details and a DRF auth token |
-| POST   | `/account/login/`           | Obtain a DRF auth token (username/password)                   |
-| POST   | `/account/logout/`          | Delete the current user's DRF auth token                      |
-| POST   | `/account/api/token/`       | Obtain a JWT access + refresh pair (username/password)        |
-| POST   | `/account/api/token/refresh/` | Exchange a refresh token for a new access token (refresh tokens are rotated) |
+| Method | Endpoint                      | Required headers                                      | Description |
+|--------|-------------------------------|-------------------------------------------------------|-------------|
+| POST   | `/account/register/`          | `Content-Type: application/json`                      | Register a user (`username`, `email`, `password`, `password2`); returns the user details and a DRF auth token |
+| POST   | `/account/login/`             | `Content-Type: application/json`                      | Obtain a DRF auth token (username/password) |
+| POST   | `/account/logout/`            | `Authorization: Bearer <access_token>`               | Delete the current user's DRF auth token |
+| POST   | `/account/api/token/`         | `Content-Type: application/json`                      | Obtain a JWT access + refresh pair (username/password) |
+| POST   | `/account/api/token/refresh/` | `Content-Type: application/json`                      | Exchange a refresh token for a new access token (refresh tokens are rotated) |
 
 Registration fails if the passwords don't match or the email is already in use. A DRF token is also created automatically for every new user via a `post_save` signal (`user_app/models.py`).
+Send the refresh token in the JSON body of the refresh endpoint; it does not require an `Authorization` header. The logout endpoint requires an authenticated user, but deleting the DRF token does not revoke JWTs that have already been issued.
 
 ### Watchlist — `/watch/`
 
-| Method | Endpoint                              | Description                          |
-|--------|----------------------------------------|---------------------------------------|
-| GET    | `/watch/list/`                         | List all watchlist entries            |
-| POST   | `/watch/list/`                         | Create a watchlist entry              |
-| GET    | `/watch/detail/<id>/`                  | Retrieve a watchlist entry            |
-| PUT    | `/watch/detail/<id>/`                  | Update a watchlist entry              |
-| DELETE | `/watch/detail/<id>/`                  | Delete a watchlist entry              |
-| GET    | `/watch/`                              | DRF router API root (links to `stream/`) |
-| GET    | `/watch/stream/`                       | List stream platforms                 |
-| POST   | `/watch/stream/`                       | Create a stream platform              |
-| GET    | `/watch/stream/<id>/`                  | Retrieve a stream platform             |
-| PUT/PATCH | `/watch/stream/<id>/`               | Update a stream platform               |
-| DELETE | `/watch/stream/<id>/`                  | Delete a stream platform               |
-| POST   | `/watch/<id>/review-create/`           | Create a review for a watchlist entry |
-| GET    | `/watch/<id>/review/`                  | List reviews for a watchlist entry (auth required) |
-| GET    | `/watch/review/<id>/`                  | Retrieve a review                      |
-| PUT/PATCH | `/watch/review/<id>/`               | Update a review (owner or staff)      |
-| DELETE | `/watch/review/<id>/`                  | Delete a review (owner or staff)      |
+| Method | Endpoint                    | Required headers | Description |
+|--------|-----------------------------|------------------|-------------|
+| GET    | `/watch/list/`              | None             | List all watchlist entries |
+| POST   | `/watch/list/`              | `Authorization: Bearer <access_token>` (staff); `Content-Type: application/json` | Create a watchlist entry |
+| GET    | `/watch/detail/<id>/`       | None             | Retrieve a watchlist entry |
+| PUT    | `/watch/detail/<id>/`       | `Authorization: Bearer <access_token>` (staff); `Content-Type: application/json` | Update a watchlist entry |
+| DELETE | `/watch/detail/<id>/`       | `Authorization: Bearer <access_token>` (staff) | Delete a watchlist entry |
+| GET    | `/watch/`                   | None             | DRF router API root (links to `stream/`) |
+| GET    | `/watch/stream/`            | None             | List stream platforms |
+| POST   | `/watch/stream/`            | `Authorization: Bearer <access_token>` (staff); `Content-Type: application/json` | Create a stream platform |
+| GET    | `/watch/stream/<id>/`       | None             | Retrieve a stream platform |
+| PUT/PATCH | `/watch/stream/<id>/`     | `Authorization: Bearer <access_token>` (staff); `Content-Type: application/json` | Update a stream platform |
+| DELETE | `/watch/stream/<id>/`       | `Authorization: Bearer <access_token>` (staff) | Delete a stream platform |
+| POST   | `/watch/<id>/review-create/` | `Authorization: Bearer <access_token>`; `Content-Type: application/json` | Create a review for a watchlist entry |
+| GET    | `/watch/<id>/review/`       | `Authorization: Bearer <access_token>` | List reviews for a watchlist entry (authentication required) |
+| GET    | `/watch/review/<id>/`       | None             | Retrieve a review |
+| PUT/PATCH | `/watch/review/<id>/`     | `Authorization: Bearer <access_token>` (owner or staff); `Content-Type: application/json` | Update a review |
+| DELETE | `/watch/review/<id>/`       | `Authorization: Bearer <access_token>` (owner or staff) | Delete a review |
 
-Stream platforms are served by a `ModelViewSet` registered on a `DefaultRouter`, so list/detail routes share one viewset. Write operations on `/watch/list/`, `/watch/detail/<id>/` and `/watch/stream/` require a staff user.
+Stream platforms are served by a `ModelViewSet` registered on a `DefaultRouter`, so list/detail routes share one viewset. Write operations on watchlist and stream-platform endpoints require a staff user. Review detail reads are public; updating or deleting a review requires its owner or a staff user. `Content-Type: application/json` is needed when sending a JSON request body; `Accept: application/json` may be sent to explicitly request JSON responses. DRF also provides `HEAD` and `OPTIONS` on these API routes.
 
 ## Permissions
 
@@ -168,10 +169,241 @@ Authorization: Bearer <access_token>
 
 The API will be available at `http://127.0.0.1:8000/`, and the Django admin at `/admin/`.
 
+## Example API Requests
+
+### Register a user
+
+```bash
+curl -X POST http://127.0.0.1:8000/account/register/ \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "alice",
+    "email": "alice@example.com",
+    "password": "StrongPass123",
+    "password2": "StrongPass123"
+  }'
+```
+
+### Login with DRF token
+
+```bash
+curl -X POST http://127.0.0.1:8000/account/login/ \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "alice",
+    "password": "StrongPass123"
+  }'
+```
+
+### Get JWT access + refresh tokens
+
+```bash
+curl -X POST http://127.0.0.1:8000/account/api/token/ \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "alice",
+    "password": "StrongPass123"
+  }'
+```
+
+### Create a stream platform (staff only)
+
+```bash
+curl -X POST http://127.0.0.1:8000/watch/stream/ \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Netflix",
+    "about": "Streaming platform",
+    "website": "https://www.netflix.com"
+  }'
+```
+
+### Create a watchlist entry
+
+```bash
+curl -X POST http://127.0.0.1:8000/watch/list/ \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "The Crown",
+    "storyline": "A political drama set in the British monarchy.",
+    "platform": 1,
+    "active": true
+  }'
+```
+
+### Create a review
+
+```bash
+curl -X POST http://127.0.0.1:8000/watch/1/review-create/ \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "rating": 5,
+    "description": "Excellent production quality and storytelling."
+  }'
+```
+
+## Postman Examples
+
+Use the same payloads shown above in Postman by setting the request method, URL, and then opening the `Body` tab and selecting `raw` → `JSON`.
+
+### Register a user
+
+- Method: `POST`
+- URL: `http://127.0.0.1:8000/account/register/`
+- Body:
+
+```json
+{
+  "username": "alice",
+  "email": "alice@example.com",
+  "password": "StrongPass123",
+  "password2": "StrongPass123"
+}
+```
+
+### Login with DRF token
+
+- Method: `POST`
+- URL: `http://127.0.0.1:8000/account/login/`
+- Body:
+
+```json
+{
+  "username": "alice",
+  "password": "StrongPass123"
+}
+```
+
+### Get JWT tokens
+
+- Method: `POST`
+- URL: `http://127.0.0.1:8000/account/api/token/`
+- Body:
+
+```json
+{
+  "username": "alice",
+  "password": "StrongPass123"
+}
+```
+
+### Refresh JWT token
+
+- Method: `POST`
+- URL: `http://127.0.0.1:8000/account/api/token/refresh/`
+- Body:
+
+```json
+{
+  "refresh": "<refresh_token>"
+}
+```
+
+### Create a stream platform (staff only)
+
+- Method: `POST`
+- URL: `http://127.0.0.1:8000/watch/stream/`
+- Headers:
+  - `Authorization: Bearer <access_token>`
+  - `Content-Type: application/json`
+- Body:
+
+```json
+{
+  "name": "Netflix",
+  "about": "Streaming platform",
+  "website": "https://www.netflix.com"
+}
+```
+
+### Create a watchlist entry
+
+- Method: `POST`
+- URL: `http://127.0.0.1:8000/watch/list/`
+- Headers:
+  - `Authorization: Bearer <access_token>`
+  - `Content-Type: application/json`
+- Body:
+
+```json
+{
+  "title": "The Crown",
+  "storyline": "A political drama set in the British monarchy.",
+  "platform": 1,
+  "active": true
+}
+```
+
+### Create a review
+
+- Method: `POST`
+- URL: `http://127.0.0.1:8000/watch/1/review-create/`
+- Headers:
+  - `Authorization: Bearer <access_token>`
+  - `Content-Type: application/json`
+- Body:
+
+```json
+{
+  "rating": 5,
+  "description": "Excellent production quality and storytelling."
+}
+```
+
+For all protected routes in Postman, set the Authorization type to `Bearer Token` and paste the JWT access token in the token field. If the request is a `PUT` or `PATCH`, use the same JSON structure as the corresponding create payload and send it in the request body.
+
+## Testing and Validation
+
+Run the project checks before committing changes:
+
+```bash
+python manage.py check
+python manage.py test
+```
+
+If you update models, also validate migrations before applying them:
+
+```bash
+python manage.py makemigrations --check --dry-run
+python manage.py migrate
+```
+
+## Production Checklist
+
+Before deploying this project beyond local development:
+
+- Set `DEBUG = False` in `watchmate/settings.py`
+- Configure a strong `SECRET_KEY` via environment variables
+- Set `ALLOWED_HOSTS` and, if needed, `CSRF_TRUSTED_ORIGINS`
+- Use a production-grade database instead of SQLite for multi-user workloads
+- Serve the app behind HTTPS with a reverse proxy or cloud platform
+- Collect static files before deployment:
+  ```bash
+  python manage.py collectstatic
+  ```
+- Review permission rules and authentication settings for production access control
+
+## Troubleshooting
+
+- If `401 Unauthorized` errors appear when creating reviews or watchlist entries, ensure you send a valid JWT in the `Authorization` header:
+  ```http
+  Authorization: Bearer <access_token>
+  ```
+- If `/account/api/token/` fails, verify the user was created successfully via `/account/register/` and that the credentials are correct.
+- If `djangorestframework-simplejwt` import errors occur, reinstall dependencies from the project root:
+  ```bash
+  pip install -r requirements.txt
+  ```
+- If database migration errors occur, run `python manage.py migrate` after pulling new code or changing models.
+- If the admin or protected endpoints do not work as expected, confirm that the app is running with the same virtual environment and that `.env` contains the expected `SECRET_KEY`.
+
 ## Notes
 
 - `DEBUG` is currently hardcoded to `True` in `settings.py` — set this to `False` and configure `ALLOWED_HOSTS` before deploying.
-- `djangorestframework-simplejwt` is imported and configured in `settings.py` and `user_app/api/urls.py` but is **not listed in `requirements.txt`** — install it with `pip install djangorestframework-simplejwt` (and add it to `requirements.txt`) before running the server.
-- `user_app` is not in `INSTALLED_APPS`; its token-creation signal only loads because `user_app/api/views.py` imports `user_app.models`.
 - `/account/logout/` deletes the user's DRF token and has no explicit permission class, so it depends on a request authenticated as a user; JWTs issued by `/account/api/token/` are not invalidated by it.
+- `user_app` is not currently registered in `INSTALLED_APPS`, but the token-creation signal still loads because `user_app/api/views.py` imports `user_app.models`; if this app is expanded, consider registering it explicitly and keeping the signal initialization clear.
 - Watchlist rating logic (`avg_rating`) currently averages only the incoming rating with the existing average, not a true running mean across all reviews.
+- This project currently uses SQLite in development; if the app is extended for production, consider switching to PostgreSQL or another multi-user database backend.
