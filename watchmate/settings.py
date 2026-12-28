@@ -147,7 +147,7 @@ REST_FRAMEWORK = {
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ]
 }
-
+# To enable refresh token rotation, you can set the ROTATE_REFRESH_TOKENS setting to True in your Django settings file. This will ensure that a new refresh token is issued each time the access token is refreshed, enhancing security by reducing the risk of token reuse.
 SIMPLE_JWT = {
     'ROTATE_REFRESH_TOKENS': True,
 }
