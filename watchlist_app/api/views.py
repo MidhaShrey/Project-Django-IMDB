@@ -7,9 +7,11 @@ from django.shortcuts import get_object_or_404
 from watchlist_app.models import (Review, WatchList, StreamPlatform)
 from watchlist_app.api.serializers import (WatchlistSerializer, StreamPlatformSerializer, ReviewSerializer)
 from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
-
+# Importing throttling classes
+from rest_framework.throttling import UserRateThrottle, AnonRateThrottle
 # Custom imports
 from watchlist_app.api.permissions import IsAdminOrReadOnly, IsReviewUserOrReadOnly
+
 class StreamPlatformVS(viewsets.ModelViewSet):
     queryset = StreamPlatform.objects.all()
     serializer_class = StreamPlatformSerializer
@@ -73,6 +75,9 @@ class ReviewList(generics.ListAPIView):
     # Object level permission
     permission_classes = [IsAuthenticated]
 
+    # Throttling for this view
+    throttle_classes = [UserRateThrottle, AnonRateThrottle]
+
     def get_queryset(self):
         primaryKey = self.kwargs['primary_key']
         return Review.objects.filter(watchlist=primaryKey)
@@ -85,6 +90,7 @@ class ReviewDetails(generics.RetrieveUpdateDestroyAPIView):
     queryset = Review.objects.all()
     serializer_class = ReviewSerializer
     permission_classes = [IsReviewUserOrReadOnly] # Object level permission
+    throttle_classes = [UserRateThrottle, AnonRateThrottle] # Throttling for this view
 
 # Reviews using generics and mixins
 # class ReviewDetails(mixins.RetrieveModelMixin, generics.GenericAPIView):

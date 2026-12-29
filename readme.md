@@ -1,6 +1,6 @@
 # WatchMate
 
-A Django REST Framework API for a movie/show watchlist platform. Users can browse streaming platforms, view watchlisted titles, and leave one review per title with a 1–5 star rating. JWT access/refresh authentication is provided via `djangorestframework-simplejwt`, including JWT issuance during registration. The project also retains a DRF login endpoint for legacy DRF tokens.
+A Django REST Framework API for a movie/show watchlist platform. Users can browse streaming platforms, view watchlisted titles, and leave one review per title with a 1–5 star rating. Authentication uses DRF Token authentication for registration, login, protected requests, and logout.
 
 ## Tech Stack
 
@@ -8,8 +8,8 @@ A Django REST Framework API for a movie/show watchlist platform. Users can brows
 - **Django** 6.0
 - **Django REST Framework** 3.17
 - **SQLite** (default dev database)
-- **JWT Authentication** (`djangorestframework-simplejwt`) — the project-wide default authentication class
-- **Token Authentication** (`rest_framework.authtoken`) — used by the legacy `/account/login/` endpoint and retained in the database for existing token-auth clients
+- **Token Authentication** (`rest_framework.authtoken`) — the project-wide default authentication class
+- **JWT Authentication** (`djangorestframework-simplejwt`) — available as dependency code but currently disabled
 - **python-dotenv** for environment variable management
 
 ## Project Structure
@@ -43,7 +43,7 @@ watchmate/
 │       ├── permissions.py         # IsAdminOrReadOnly, IsReviewUserOrReadOnly
 │       └── urls.py                # /watch/ routes (DefaultRouter for stream platforms)
 │
-└── user_app/                      # Auth app: registration, login/logout, JWT
+└── user_app/                      # Auth app: registration, login, logout
     ├── __init__.py
     ├── admin.py
     ├── apps.py
@@ -85,35 +85,32 @@ watchmate/
 
 | Method | Endpoint                      | Required headers                                      | Description |
 |--------|-------------------------------|-------------------------------------------------------|-------------|
-| POST   | `/account/register/`          | `Content-Type: application/json`                      | Register a user (`username`, `email`, `password`, `password2`); returns user details plus a JWT access/refresh pair |
-| POST   | `/account/login/`             | `Content-Type: application/json`                      | Obtain a legacy DRF auth token (username/password) |
-| POST   | `/account/logout/`            | Optional `Authorization: Bearer <access_token>`        | Return a logout acknowledgement; JWTs are not revoked and legacy DRF tokens are not deleted |
-| POST   | `/account/api/token/`         | `Content-Type: application/json`                      | Obtain a JWT access + refresh pair (username/password) |
-| POST   | `/account/api/token/refresh/` | `Content-Type: application/json`                      | Exchange a refresh token for a new access token (refresh tokens are rotated) |
+| POST   | `/account/register/`          | `Content-Type: application/json`                      | Register a user (`username`, `email`, `password`, `password2`) and return a DRF auth token |
+| POST   | `/account/login/`             | `Content-Type: application/json`                      | Obtain a DRF auth token (username/password) |
+| POST   | `/account/logout/`            | `Authorization: Token <token>`                       | Delete the user's current DRF auth token |
 
-Registration fails if the passwords don't match or the email is already in use. A successful registration returns a JWT pair in the `token.refresh` and `token.access` fields. A DRF token is still created automatically for every new user via a `post_save` signal (`user_app/models.py`), but protected API endpoints use JWT authentication by default.
-Send the refresh token in the JSON body of the refresh endpoint; it does not require an `Authorization` header. The current logout endpoint only returns `"Logout successful!"`; it does not revoke the supplied JWT or delete the user's DRF token.
+Registration fails if the passwords don't match or the email is already in use. A successful registration returns a DRF auth token in the `token` field. A DRF token is also created automatically for every new user via a `post_save` signal (`user_app/models.py`). Logging out deletes `request.user.auth_token`, so the deleted token can no longer authenticate requests.
 
 ### Watchlist — `/watch/`
 
 | Method | Endpoint                    | Required headers | Description |
 |--------|-----------------------------|------------------|-------------|
 | GET    | `/watch/list/`              | None             | List all watchlist entries |
-| POST   | `/watch/list/`              | `Authorization: Bearer <access_token>` (staff); `Content-Type: application/json` | Create a watchlist entry |
+| POST   | `/watch/list/`              | `Authorization: Token <token>` (staff); `Content-Type: application/json` | Create a watchlist entry |
 | GET    | `/watch/detail/<id>/`       | None             | Retrieve a watchlist entry |
-| PUT    | `/watch/detail/<id>/`       | `Authorization: Bearer <access_token>` (staff); `Content-Type: application/json` | Update a watchlist entry |
-| DELETE | `/watch/detail/<id>/`       | `Authorization: Bearer <access_token>` (staff) | Delete a watchlist entry |
+| PUT    | `/watch/detail/<id>/`       | `Authorization: Token <token>` (staff); `Content-Type: application/json` | Update a watchlist entry |
+| DELETE | `/watch/detail/<id>/`       | `Authorization: Token <token>` (staff) | Delete a watchlist entry |
 | GET    | `/watch/`                   | None             | DRF router API root (links to `stream/`) |
 | GET    | `/watch/stream/`            | None             | List stream platforms |
-| POST   | `/watch/stream/`            | `Authorization: Bearer <access_token>` (staff); `Content-Type: application/json` | Create a stream platform |
+| POST   | `/watch/stream/`            | `Authorization: Token <token>` (staff); `Content-Type: application/json` | Create a stream platform |
 | GET    | `/watch/stream/<id>/`       | None             | Retrieve a stream platform |
-| PUT/PATCH | `/watch/stream/<id>/`     | `Authorization: Bearer <access_token>` (staff); `Content-Type: application/json` | Update a stream platform |
-| DELETE | `/watch/stream/<id>/`       | `Authorization: Bearer <access_token>` (staff) | Delete a stream platform |
-| POST   | `/watch/<id>/review-create/` | `Authorization: Bearer <access_token>`; `Content-Type: application/json` | Create a review for a watchlist entry |
-| GET    | `/watch/<id>/review/`       | `Authorization: Bearer <access_token>` | List reviews for a watchlist entry (authentication required) |
+| PUT/PATCH | `/watch/stream/<id>/`     | `Authorization: Token <token>` (staff); `Content-Type: application/json` | Update a stream platform |
+| DELETE | `/watch/stream/<id>/`       | `Authorization: Token <token>` (staff) | Delete a stream platform |
+| POST   | `/watch/<id>/review-create/` | `Authorization: Token <token>`; `Content-Type: application/json` | Create a review for a watchlist entry |
+| GET    | `/watch/<id>/review/`       | `Authorization: Token <token>` | List reviews for a watchlist entry (authentication required) |
 | GET    | `/watch/review/<id>/`       | None             | Retrieve a review |
-| PUT/PATCH | `/watch/review/<id>/`     | `Authorization: Bearer <access_token>` (owner or staff); `Content-Type: application/json` | Update a review |
-| DELETE | `/watch/review/<id>/`       | `Authorization: Bearer <access_token>` (owner or staff) | Delete a review |
+| PUT/PATCH | `/watch/review/<id>/`     | `Authorization: Token <token>` (owner or staff); `Content-Type: application/json` | Update a review |
+| DELETE | `/watch/review/<id>/`       | `Authorization: Token <token>` (owner or staff) | Delete a review |
 
 Stream platforms are served by a `ModelViewSet` registered on a `DefaultRouter`, so list/detail routes share one viewset. Write operations on watchlist and stream-platform endpoints require a staff user. Review detail reads are public; updating or deleting a review requires its owner or a staff user. `Content-Type: application/json` is needed when sending a JSON request body; `Accept: application/json` may be sent to explicitly request JSON responses. DRF also provides `HEAD` and `OPTIONS` on these API routes.
 
@@ -125,13 +122,82 @@ Stream platforms are served by a `ModelViewSet` registered on a `DefaultRouter`,
 
 ## Authentication
 
-The project-wide default (`REST_FRAMEWORK['DEFAULT_AUTHENTICATION_CLASSES']` in `settings.py`) is **JWT**. Registration already returns a token pair, or you can obtain one from `/account/api/token/`; send the access token on requests:
+The project-wide default (`REST_FRAMEWORK['DEFAULT_AUTHENTICATION_CLASSES']` in `settings.py`) is **DRF Token authentication**. Obtain a token from `/account/register/` or `/account/login/`, then send it on protected requests:
 
 ```
-Authorization: Bearer <access_token>
+Authorization: Token <token>
 ```
 
-`SIMPLE_JWT` is configured with `ROTATE_REFRESH_TOKENS = True`. The DRF Token and Basic authentication options are left commented out in `settings.py`. `/account/login/` continues to issue a legacy DRF token and `/account/register/` now issues JWT tokens, while protected endpoints will not accept `Authorization: Token <token>` unless `TokenAuthentication` is re-enabled in settings.
+JWT authentication and JWT refresh-token settings are commented out in `settings.py` and `user_app/api/urls.py`. They are not active unless explicitly uncommented.
+
+### Switching from JWT to DRF Token authentication
+
+The project is currently configured for DRF Token authentication. If JWT was previously enabled, switch back by updating these files:
+
+1. **`watchmate/settings.py`**
+   - Enable `rest_framework.authentication.TokenAuthentication`:
+     ```python
+     'DEFAULT_AUTHENTICATION_CLASSES': [
+         'rest_framework.authentication.TokenAuthentication',
+     ],
+     ```
+   - Comment out `rest_framework_simplejwt.authentication.JWTAuthentication` in `DEFAULT_AUTHENTICATION_CLASSES`.
+   - Comment out `SIMPLE_JWT` if JWT-specific settings are not needed.
+   - Throttling classes are optional. If request limiting is intended, uncomment `DEFAULT_THROTTLE_CLASSES`; the existing `anon` and `user` values are `5/day` and `10/day`.
+
+2. **`user_app/api/views.py`**
+   - Import `rest_framework.authtoken.models.Token`.
+   - In `registration_view`, create/get the user's DRF token and return `token.key`.
+   - In `logout_view`, delete `request.user.auth_token`.
+   - Uncomment `@permission_classes([IsAuthenticated])` on `logout_view` if logout should require authentication.
+
+3. **`user_app/api/urls.py`**
+   - Keep or uncomment the `rest_framework.authtoken.views.obtain_auth_token` import.
+   - Keep `/account/login/` connected to `obtain_auth_token`.
+   - Keep `/account/register/` and `/account/logout/` routes enabled.
+   - Comment out the JWT `TokenObtainPairView` and `TokenRefreshView` routes.
+
+4. **`user_app/models.py`**
+   - Keep the `post_save` signal active so every new user receives a DRF token automatically.
+
+After switching, protected requests must use:
+
+```http
+Authorization: Token <token>
+```
+
+JWT routes and imports should remain commented until JWT authentication is enabled again.
+
+### Switching from DRF Token authentication back to JWT
+
+Reverse the configuration above:
+
+1. In `watchmate/settings.py`, disable `rest_framework.authentication.TokenAuthentication` and enable `rest_framework_simplejwt.authentication.JWTAuthentication`. Keep only one authentication class in `DEFAULT_AUTHENTICATION_CLASSES` unless Basic or mixed authentication is intentionally desired. Uncomment `SIMPLE_JWT` to configure refresh-token behavior.
+2. In `user_app/api/urls.py`, uncomment the `rest_framework_simplejwt.views` imports and both `/account/api/token/` routes:
+   ```python
+   path('api/token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
+   path('api/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+   ```
+3. In `user_app/api/views.py`, import `RefreshToken`, then return `refresh` and `access` in the registration response instead of `token.key`. The JWT response shape is:
+   ```python
+   data['token'] = {
+       'refresh': str(refresh),
+       'access': str(refresh.access_token),
+   }
+   ```
+4. For JWT logout, remove `request.user.auth_token.delete()` and implement refresh-token revocation or blacklisting if required. Note that access tokens remain valid until expiration unless a separate blacklist mechanism is added.
+5. Protected requests then use `Authorization: Bearer <access_token>`.
+
+### Throttling
+
+The configured rate values are `5/day` for anonymous requests and `10/day` for authenticated requests. The throttle classes themselves are currently commented out, so these values are inactive until `DEFAULT_THROTTLE_CLASSES` is enabled:
+
+```python
+'DEFAULT_THROTTLE_CLASSES': [
+    'rest_framework.throttling.AnonRateThrottle',
+    'rest_framework.throttling.UserRateThrottle',
+],
+```
 
 ## Setup
 
@@ -184,14 +250,11 @@ curl -X POST http://127.0.0.1:8000/account/register/ \
   }'
 ```
 
-The response contains the new user's `username` and `email`, plus:
+The response contains the new user's `username` and `email`, plus a DRF auth token:
 
 ```json
 {
-  "token": {
-    "refresh": "<refresh_token>",
-    "access": "<access_token>"
-  }
+  "token": "<token>"
 }
 ```
 
@@ -206,22 +269,20 @@ curl -X POST http://127.0.0.1:8000/account/login/ \
   }'
 ```
 
-### Get JWT access + refresh tokens
+### Logout
 
 ```bash
-curl -X POST http://127.0.0.1:8000/account/api/token/ \
-  -H "Content-Type: application/json" \
-  -d '{
-    "username": "alice",
-    "password": "StrongPass123"
-  }'
+curl -X POST http://127.0.0.1:8000/account/logout/ \
+  -H "Authorization: Token <token>"
 ```
+
+Logout deletes the authenticated user's DRF token. The token cannot be reused after this request.
 
 ### Create a stream platform (staff only)
 
 ```bash
 curl -X POST http://127.0.0.1:8000/watch/stream/ \
-  -H "Authorization: Bearer <access_token>" \
+  -H "Authorization: Token <token>" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Netflix",
@@ -234,7 +295,7 @@ curl -X POST http://127.0.0.1:8000/watch/stream/ \
 
 ```bash
 curl -X POST http://127.0.0.1:8000/watch/list/ \
-  -H "Authorization: Bearer <access_token>" \
+  -H "Authorization: Token <token>" \
   -H "Content-Type: application/json" \
   -d '{
     "title": "The Crown",
@@ -248,7 +309,7 @@ curl -X POST http://127.0.0.1:8000/watch/list/ \
 
 ```bash
 curl -X POST http://127.0.0.1:8000/watch/1/review-create/ \
-  -H "Authorization: Bearer <access_token>" \
+  -H "Authorization: Token <token>" \
   -H "Content-Type: application/json" \
   -d '{
     "rating": 5,
@@ -288,37 +349,12 @@ Use the same payloads shown above in Postman by setting the request method, URL,
 }
 ```
 
-### Get JWT tokens
-
-- Method: `POST`
-- URL: `http://127.0.0.1:8000/account/api/token/`
-- Body:
-
-```json
-{
-  "username": "alice",
-  "password": "StrongPass123"
-}
-```
-
-### Refresh JWT token
-
-- Method: `POST`
-- URL: `http://127.0.0.1:8000/account/api/token/refresh/`
-- Body:
-
-```json
-{
-  "refresh": "<refresh_token>"
-}
-```
-
 ### Create a stream platform (staff only)
 
 - Method: `POST`
 - URL: `http://127.0.0.1:8000/watch/stream/`
 - Headers:
-  - `Authorization: Bearer <access_token>`
+  - `Authorization: Token <token>`
   - `Content-Type: application/json`
 - Body:
 
@@ -335,7 +371,7 @@ Use the same payloads shown above in Postman by setting the request method, URL,
 - Method: `POST`
 - URL: `http://127.0.0.1:8000/watch/list/`
 - Headers:
-  - `Authorization: Bearer <access_token>`
+  - `Authorization: Token <token>`
   - `Content-Type: application/json`
 - Body:
 
@@ -353,7 +389,7 @@ Use the same payloads shown above in Postman by setting the request method, URL,
 - Method: `POST`
 - URL: `http://127.0.0.1:8000/watch/1/review-create/`
 - Headers:
-  - `Authorization: Bearer <access_token>`
+  - `Authorization: Token <token>`
   - `Content-Type: application/json`
 - Body:
 
@@ -364,7 +400,7 @@ Use the same payloads shown above in Postman by setting the request method, URL,
 }
 ```
 
-For all protected routes in Postman, set the Authorization type to `Bearer Token` and paste the JWT access token in the token field. If the request is a `PUT` or `PATCH`, use the same JSON structure as the corresponding create payload and send it in the request body.
+For protected routes in Postman, set the Authorization type to `Token` and paste the DRF auth token. If the request is a `PUT` or `PATCH`, use the same JSON structure as the corresponding create payload and send it in the request body.
 
 ## Testing and Validation
 
@@ -399,12 +435,12 @@ Before deploying this project beyond local development:
 
 ## Troubleshooting
 
-- If `401 Unauthorized` errors appear when creating reviews or watchlist entries, ensure you send a valid JWT in the `Authorization` header:
+- If `401 Unauthorized` errors appear when creating reviews or watchlist entries, ensure you send a valid DRF token in the `Authorization` header:
   ```http
-  Authorization: Bearer <access_token>
+  Authorization: Token <token>
   ```
-- If `/account/api/token/` fails, verify the user was created successfully via `/account/register/` and that the credentials are correct.
-- If `djangorestframework-simplejwt` import errors occur, reinstall dependencies from the project root:
+- If `/account/login/` fails, verify the username and password and ensure the user was created successfully.
+- If authentication packages fail to import, reinstall dependencies from the project root:
   ```bash
   pip install -r requirements.txt
   ```
@@ -414,7 +450,7 @@ Before deploying this project beyond local development:
 ## Notes
 
 - `DEBUG` is currently hardcoded to `True` in `settings.py` — set this to `False` and configure `ALLOWED_HOSTS` before deploying.
-- Registration (`/account/register/`) now returns both JWT `access` and `refresh` tokens. `/account/logout/` is currently an acknowledgement-only endpoint: it does not revoke JWTs or delete the user's DRF token.
+- `/account/register/` returns a DRF auth token. `/account/logout/` deletes `request.user.auth_token`, and JWT authentication is currently disabled.
 - `user_app` is not currently registered in `INSTALLED_APPS`, but the token-creation signal still loads because `user_app/api/views.py` imports `user_app.models`; if this app is expanded, consider registering it explicitly and keeping the signal initialization clear.
 - Watchlist rating logic (`avg_rating`) currently averages only the incoming rating with the existing average, not a true running mean across all reviews.
 - This project currently uses SQLite in development; if the app is extended for production, consider switching to PostgreSQL or another multi-user database backend.
