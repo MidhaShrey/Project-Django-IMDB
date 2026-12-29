@@ -152,7 +152,10 @@ REST_FRAMEWORK = {
     # Define global throttle
     'DEFAULT_THROTTLE_RATES': {
         'anon': '5/day',
-        'user': '10/day'
+        'user': '10/day',
+        'review_create': '2/day',
+        'review_list': '15/day',
+        'review_detail': '5/day'
     }
     # JWT Authentication
     # 'DEFAULT_AUTHENTICATION_CLASSES': [

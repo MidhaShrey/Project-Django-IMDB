@@ -143,7 +143,7 @@ The project is currently configured for DRF Token authentication. If JWT was pre
      ```
    - Comment out `rest_framework_simplejwt.authentication.JWTAuthentication` in `DEFAULT_AUTHENTICATION_CLASSES`.
    - Comment out `SIMPLE_JWT` if JWT-specific settings are not needed.
-   - Throttling classes are optional. If request limiting is intended, uncomment `DEFAULT_THROTTLE_CLASSES`; the existing `anon` and `user` values are `5/day` and `10/day`.
+   - Global throttling classes are currently disabled. Review endpoints define their own throttle classes; see [Throttling](#throttling) below.
 
 2. **`user_app/api/views.py`**
    - Import `rest_framework.authtoken.models.Token`.
@@ -190,14 +190,18 @@ Reverse the configuration above:
 
 ### Throttling
 
-The configured rate values are `5/day` for anonymous requests and `10/day` for authenticated requests. The throttle classes themselves are currently commented out, so these values are inactive until `DEFAULT_THROTTLE_CLASSES` is enabled:
+Global throttling is disabled because `DEFAULT_THROTTLE_CLASSES` is commented out in `watchmate/settings.py`. Rate values still exist, and individual review endpoints enable throttling locally:
 
-```python
-'DEFAULT_THROTTLE_CLASSES': [
-    'rest_framework.throttling.AnonRateThrottle',
-    'rest_framework.throttling.UserRateThrottle',
-],
-```
+| Endpoint | Throttle | Limit |
+|---|---|---|
+| `POST /watch/<id>/review-create/` | `ReviewCreateThrottle` (`UserRateThrottle`) | 2 requests/day per authenticated user |
+| `GET /watch/<id>/review/` | `ReviewListThrottle` (`UserRateThrottle`) | 15 requests/day per authenticated user |
+| `GET /watch/<id>/review/` | `AnonRateThrottle` | 5 requests/day per client IP |
+| `/watch/review/<id>/` | `ScopedRateThrottle`, scope `review_detail` | 5 requests/day per authenticated user or anonymous client IP |
+
+The review-list view permits anonymous requests through its permission check so the anonymous throttle can count them, then rejects them as unauthenticated. Thus the first five anonymous requests normally return `401 Unauthorized` with `"Authentication credentials were not provided."`; subsequent requests in that window return `429 Too Many Requests`. These limits use Django REST Framework's cache-backed throttling and are approximate request-rate controls, not a security boundary.
+
+To throttle all API views by default, uncomment and configure `DEFAULT_THROTTLE_CLASSES` in `watchmate/settings.py`. That would additionally apply the configured `anon` (`5/day`) and `user` (`10/day`) limits to views that do not override throttling locally.
 
 ## Setup
 

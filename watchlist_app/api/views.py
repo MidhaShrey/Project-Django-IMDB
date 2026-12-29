@@ -2,15 +2,27 @@
 from rest_framework.views import APIView # for class based views
 from rest_framework.response import Response
 from rest_framework import status, mixins, generics, viewsets
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotAuthenticated, ValidationError
 from django.shortcuts import get_object_or_404
 from watchlist_app.models import (Review, WatchList, StreamPlatform)
 from watchlist_app.api.serializers import (WatchlistSerializer, StreamPlatformSerializer, ReviewSerializer)
 from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 # Importing throttling classes
-from rest_framework.throttling import UserRateThrottle, AnonRateThrottle
+from rest_framework.throttling import (
+    UserRateThrottle,
+    AnonRateThrottle,
+    ScopedRateThrottle
+)
+from watchlist_app.api.throttling import (
+    ReviewCreateThrottle,
+    ReviewListThrottle,
+)
 # Custom imports
-from watchlist_app.api.permissions import IsAdminOrReadOnly, IsReviewUserOrReadOnly
+from watchlist_app.api.permissions import (
+    AllowAnonymousForThrottling,
+    IsAdminOrReadOnly,
+    IsReviewUserOrReadOnly,
+)
 
 class StreamPlatformVS(viewsets.ModelViewSet):
     queryset = StreamPlatform.objects.all()
@@ -47,6 +59,7 @@ class StreamPlatformVS(viewsets.ModelViewSet):
 class ReviewCreate(generics.CreateAPIView):
     serializer_class = ReviewSerializer
     permission_classes = [IsAuthenticated]
+    throttle_classes = [ReviewCreateThrottle]
 
     def get_queryset(self):
         return Review.objects.all()
@@ -73,12 +86,14 @@ class ReviewList(generics.ListAPIView):
     serializer_class = ReviewSerializer
 
     # Object level permission
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAnonymousForThrottling]
 
     # Throttling for this view
-    throttle_classes = [UserRateThrottle, AnonRateThrottle]
+    throttle_classes = [ReviewListThrottle, AnonRateThrottle]
 
     def get_queryset(self):
+        if not self.request.user.is_authenticated:
+            raise NotAuthenticated()
         primaryKey = self.kwargs['primary_key']
         return Review.objects.filter(watchlist=primaryKey)
 
@@ -90,7 +105,9 @@ class ReviewDetails(generics.RetrieveUpdateDestroyAPIView):
     queryset = Review.objects.all()
     serializer_class = ReviewSerializer
     permission_classes = [IsReviewUserOrReadOnly] # Object level permission
-    throttle_classes = [UserRateThrottle, AnonRateThrottle] # Throttling for this view
+    # throttle_classes = [UserRateThrottle, AnonRateThrottle] # Throttling for this view
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'review_detail'
 
 # Reviews using generics and mixins
 # class ReviewDetails(mixins.RetrieveModelMixin, generics.GenericAPIView):
